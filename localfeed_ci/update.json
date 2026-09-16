@@ -1,6 +1,6 @@
 {
-  "version": "0.9.5",
-  "notes": "修复查看闪卡页普通卡无特效、触摸移动不连续的问题；新增无需触摸即可看到的待机扫光。实机验收范围见 LocalFeed/docs/V0.9.5.md。",
-  "apk_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.5/LocalFeed-v0.9.5.apk",
-  "checksum_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.5/SHA256SUMS.txt"
+  "version": "0.9.6",
+  "notes": "新增极光、棱镜、星河三套闪卡材质与 AGSL 高级渲染；统一图片、圆角、反光和触摸边界，修复卡面边缘错位。实机验收范围见 LocalFeed/docs/V0.9.6.md。",
+  "apk_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.6/LocalFeed-v0.9.6.apk",
+  "checksum_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.6/SHA256SUMS.txt"
 }
