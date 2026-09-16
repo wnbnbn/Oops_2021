@@ -11,11 +11,13 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.localfeed.app.core.MediaRecord
+import com.localfeed.app.core.HoloMaterial
 import com.localfeed.app.data.MediaPathUtils
 import com.localfeed.app.data.MediaRepository
 import com.localfeed.app.media.ThumbnailLoader
@@ -35,6 +37,7 @@ class HoloCardActivity : AppCompatActivity() {
     private val io=Executors.newSingleThreadExecutor()
     private lateinit var thumbs: ThumbnailLoader
     private var backgroundImage: ImageView?=null
+    private var cardUnderlay: ImageView?=null
     private var cardImage: ImageView?=null
     private var fill=true
 
@@ -96,16 +99,28 @@ class HoloCardActivity : AppCompatActivity() {
             // The dedicated viewer is a holo preview, so even an ordinary card must visibly shine.
             minimumEffectLevel=4
             ambientMotion=true
+            material=runCatching {
+                HoloMaterial.valueOf(this@HoloCardActivity.getSharedPreferences("holo_viewer",MODE_PRIVATE)
+                    .getString("material",HoloMaterial.AUTO.name) ?: HoloMaterial.AUTO.name)
+            }.getOrDefault(HoloMaterial.AUTO)
             setLikeCount(record.likeCount)
             setPadding(dp(7),dp(7),dp(7),dp(7))
             elevation=dp(18).toFloat()
         }
+        val innerBackdrop=ImageView(this).apply {
+            scaleType=ImageView.ScaleType.CENTER_CROP
+            alpha=.34f
+            if(Build.VERSION.SDK_INT>=31) setRenderEffect(RenderEffect.createBlurEffect(15f,15f,Shader.TileMode.CLAMP))
+            colorFilter=android.graphics.PorterDuffColorFilter(0x77000000,android.graphics.PorterDuff.Mode.SRC_OVER)
+        }
+        cardUnderlay=innerBackdrop
         val image=ImageView(this).apply {
             scaleType=if(fill) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(0xFF111216.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
             contentDescription=record.name
         }
         cardImage=image
+        holo.addView(innerBackdrop,FrameLayout.LayoutParams(-1,-1))
         holo.addView(image,FrameLayout.LayoutParams(-1,-1))
         root.addView(holo,FrameLayout.LayoutParams(cardWidth,cardHeight,Gravity.CENTER))
 
@@ -127,7 +142,20 @@ class HoloCardActivity : AppCompatActivity() {
             image.scaleType=if(fill) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
             fit.text=if(fill) "▣" else "▢"
         }
-        root.addView(fit,FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+        val material=roundButton("✦","切换闪卡材质")
+        material.setOnClickListener {
+            val selected=holo.cycleMaterial()
+            getSharedPreferences("holo_viewer",MODE_PRIVATE).edit().putString("material",selected.name).apply()
+            val label=if(selected==HoloMaterial.AUTO) "自动 · ${holo.resolvedMaterial().title}" else selected.title
+            Toast.makeText(this,"闪卡材质：$label",Toast.LENGTH_SHORT).show()
+        }
+        val bottomTools=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            gravity=Gravity.CENTER
+            addView(material,LinearLayout.LayoutParams(dp(48),dp(48)).apply { rightMargin=dp(10) })
+            addView(fit,LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(10) })
+        }
+        root.addView(bottomTools,FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin=dp(24)
         })
         val more=roundButton("⋯","卡牌信息")
@@ -136,7 +164,7 @@ class HoloCardActivity : AppCompatActivity() {
             topMargin=dp(18); leftMargin=dp(18)
         })
         val hint=TextView(this).apply {
-            text="在卡面上移动手指"; textSize=12f; setTextColor(0xAFFFFFFF.toInt()); gravity=Gravity.CENTER
+            text="移动手指控制光泽 · ✦ 切换材质"; textSize=12f; setTextColor(0xAFFFFFFF.toInt()); gravity=Gravity.CENTER
             background=GradientDrawable().apply { setColor(0x55000000); cornerRadius=dp(14).toFloat() }
             setPadding(dp(13),dp(5),dp(13),dp(5))
         }
@@ -146,6 +174,7 @@ class HoloCardActivity : AppCompatActivity() {
         hint.animate().alpha(0f).setStartDelay(1800).setDuration(500).start()
         setContentView(root)
         thumbs.load(record,backdrop,720)
+        thumbs.load(record,innerBackdrop,720)
         thumbs.load(record,image,1800) { ok ->
             if(!ok) Toast.makeText(this,"图片读取失败，可检查目录授权",Toast.LENGTH_LONG).show()
         }
@@ -170,6 +199,7 @@ class HoloCardActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         backgroundImage?.let(thumbs::clear)
+        cardUnderlay?.let(thumbs::clear)
         cardImage?.let(thumbs::clear)
         thumbs.release()
         io.shutdownNow()

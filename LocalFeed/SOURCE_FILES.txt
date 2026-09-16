@@ -8,6 +8,7 @@ app/src/main/java/com/localfeed/app/MainActivity.kt
 app/src/main/java/com/localfeed/app/core/CardGames.kt
 app/src/main/java/com/localfeed/app/core/CardGeometry.kt
 app/src/main/java/com/localfeed/app/core/HoloMotion.kt
+app/src/main/java/com/localfeed/app/core/HoloMaterial.kt
 app/src/main/java/com/localfeed/app/core/InboxWork.kt
 app/src/main/java/com/localfeed/app/core/MediaRecord.kt
 app/src/main/java/com/localfeed/app/core/WeightedFeedEngine.kt
@@ -104,6 +105,7 @@ docs/V0.9.2.md
 docs/V0.9.3.md
 docs/V0.9.4.md
 docs/V0.9.5.md
+docs/V0.9.6.md
 gradle/wrapper/gradle-wrapper.properties
 gradle.properties
 settings.gradle.kts
@@ -114,6 +116,7 @@ tools/DownloadInboxTest.kt
 tools/FeedEngineSmokeTest.kt
 tools/FeedSessionStateTest.kt
 tools/HoloMotionTest.kt
+tools/HoloMaterialTest.kt
 tools/InboxWorkTest.kt
 tools/SimilarVideoScannerSmokeTest.kt
 tools/TreeScannerInboxTest.kt

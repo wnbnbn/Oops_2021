@@ -4,7 +4,7 @@ LocalFeed 是一个 Android 本地媒体浏览器，提供短视频式纵向 Fee
 
 > 当前开发分支：`localfeed-build`
 >
-> 当前版本：`0.9.5`（versionCode 23）
+> 当前版本：`0.9.6`（versionCode 24）
 >
 > Android 包名：`com.localfeed.app`
 >
@@ -308,3 +308,9 @@ python3 localfeed_ci/verify_v05_source.py
 独立闪卡页现在对所有卡牌启用完整闪卡材质，并在没有触摸时自动缓慢扫光。手指按下后切换为实时跟随，松手回正后恢复自动扫光。卡牌大厅保持触摸驱动，避免持续动画影响对局性能。
 
 修复范围与真机验收见 [V0.9.5](LocalFeed/docs/V0.9.5.md)。
+
+## v0.9.6 多材质闪卡与统一裁剪版
+
+闪卡材质扩展为极光、棱镜和星河三类，支持自动等级映射和页面内纯图标切换。Android 13 以上启用 AGSL RuntimeShader，旧系统使用 Canvas 兼容层。图片、裁剪、反光和触摸统一使用同一内容矩形，完整显示的空白区域由同图暗化模糊层填充。
+
+实现边界与真机验收见 [V0.9.6](LocalFeed/docs/V0.9.6.md)。
