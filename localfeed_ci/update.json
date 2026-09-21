@@ -1,0 +1,6 @@
+{
+  "version": "0.9.8",
+  "notes": "紧急恢复版：播放器完整恢复 v0.9.6 稳定实现，撤销 v0.9.7 的 Surface 与页面回收改动；关闭白色和彩虹 foil 覆盖，仅保留卡牌等级边框与触摸倾斜。实机验收范围见 LocalFeed/docs/V0.9.8.md。",
+  "apk_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.8/LocalFeed-v0.9.8.apk",
+  "checksum_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.8/SHA256SUMS.txt"
+}
