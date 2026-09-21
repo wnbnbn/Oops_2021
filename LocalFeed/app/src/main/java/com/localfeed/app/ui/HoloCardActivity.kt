@@ -96,14 +96,9 @@ class HoloCardActivity : AppCompatActivity() {
         val cardHeight=cardWidth*7/5
         val holo=HoloCardView(this).apply {
             dynamic=true
-            // Keep the photograph dominant. The dedicated viewer still shows the material on an
-            // ordinary card, but no longer forces the strongest overlay over every image.
-            minimumEffectLevel=2
-            ambientMotion=true
-            material=runCatching {
-                HoloMaterial.valueOf(this@HoloCardActivity.getSharedPreferences("holo_viewer",MODE_PRIVATE)
-                    .getString("material",HoloMaterial.AUTO.name) ?: HoloMaterial.AUTO.name)
-            }.getOrDefault(HoloMaterial.AUTO)
+            foilEnabled=false
+            minimumEffectLevel=0
+            ambientMotion=false
             setLikeCount(record.likeCount)
             setPadding(dp(7),dp(7),dp(7),dp(7))
             elevation=dp(18).toFloat()
@@ -143,20 +138,7 @@ class HoloCardActivity : AppCompatActivity() {
             image.scaleType=if(fill) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
             fit.text=if(fill) "▣" else "▢"
         }
-        val material=roundButton("✦","切换闪卡材质")
-        material.setOnClickListener {
-            val selected=holo.cycleMaterial()
-            getSharedPreferences("holo_viewer",MODE_PRIVATE).edit().putString("material",selected.name).apply()
-            val label=if(selected==HoloMaterial.AUTO) "自动 · ${holo.resolvedMaterial().title}" else selected.title
-            Toast.makeText(this,"闪卡材质：$label",Toast.LENGTH_SHORT).show()
-        }
-        val bottomTools=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL
-            gravity=Gravity.CENTER
-            addView(material,LinearLayout.LayoutParams(dp(48),dp(48)).apply { rightMargin=dp(10) })
-            addView(fit,LinearLayout.LayoutParams(dp(48),dp(48)).apply { leftMargin=dp(10) })
-        }
-        root.addView(bottomTools,FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+        root.addView(fit,FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin=dp(24)
         })
         val more=roundButton("⋯","卡牌信息")
@@ -164,15 +146,6 @@ class HoloCardActivity : AppCompatActivity() {
         root.addView(more,FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP or Gravity.START).apply {
             topMargin=dp(18); leftMargin=dp(18)
         })
-        val hint=TextView(this).apply {
-            text="移动手指控制光泽 · ✦ 切换材质"; textSize=12f; setTextColor(0xAFFFFFFF.toInt()); gravity=Gravity.CENTER
-            background=GradientDrawable().apply { setColor(0x55000000); cornerRadius=dp(14).toFloat() }
-            setPadding(dp(13),dp(5),dp(13),dp(5))
-        }
-        root.addView(hint,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
-            bottomMargin=dp(82)
-        })
-        hint.animate().alpha(0f).setStartDelay(1800).setDuration(500).start()
         setContentView(root)
         thumbs.load(record,backdrop,720)
         thumbs.load(record,innerBackdrop,720)

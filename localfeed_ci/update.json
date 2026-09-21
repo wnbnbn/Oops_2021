@@ -1,6 +1,6 @@
 {
-  "version": "0.9.7",
-  "notes": "收敛闪卡材质，移除棱镜并降低极光、星河对图片的覆盖；视频页保留快速滑动中的 Surface，并修复同页重绑时缩略图重新露出。实机验收范围见 LocalFeed/docs/V0.9.7.md。",
-  "apk_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.7/LocalFeed-v0.9.7.apk",
-  "checksum_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.7/SHA256SUMS.txt"
+  "version": "0.9.6",
+  "notes": "新增极光、棱镜、星河三套闪卡材质与 AGSL 高级渲染；统一图片、圆角、反光和触摸边界，修复卡面边缘错位。实机验收范围见 LocalFeed/docs/V0.9.6.md。",
+  "apk_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.6/LocalFeed-v0.9.6.apk",
+  "checksum_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.6/SHA256SUMS.txt"
 }

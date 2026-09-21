@@ -173,7 +173,6 @@ class FeedAdapter(
 
     fun showFirstFrame(mediaId: Long, view: PlayerView) {
         val holder = playerViews[view]?.get()?.takeIf { it.boundId == mediaId } ?: return
-        holder.markVideoFrameLatched(mediaId)
         holder.binding.let { binding ->
             binding.playerView.animate().cancel()
             binding.playerView.alpha = 1f
@@ -239,11 +238,7 @@ class FeedAdapter(
 
     override fun onViewRecycled(holder: Holder) {
         holder.cancelTransientGesture()
-        // Recycling ends this holder's identity. A temporary detach can happen during a fast
-        // ViewPager layout pass and must not tear down the prepared Surface.
-        holder.boundId?.let { callbacks.onVideoPageDetached(it, holder.binding.playerView) }
         thumbnailLoader.clear(holder.binding.imageView)
-        holder.clearLatchedVideoFrame()
         playerViews.remove(holder.binding.playerView)
         holder.boundId?.let { id ->
             if (bound[id]?.get() === holder) bound.remove(id)
@@ -261,15 +256,13 @@ class FeedAdapter(
     }
 
     override fun onViewDetachedFromWindow(holder: Holder) {
-        // Keep the player bound across transient detach/attach. PlaybackCoordinator trims slots
-        // outside the selected page window, while onViewRecycled performs the final release.
+        holder.boundId?.let { callbacks.onVideoPageDetached(it, holder.binding.playerView) }
         super.onViewDetachedFromWindow(holder)
     }
 
     inner class Holder(val binding: ItemFeedBinding) : RecyclerView.ViewHolder(binding.root) {
         var boundId: Long? = null
             private set
-        private var latchedVideoId: Long? = null
         private var longPressed = false
         private var durationMs: Long = 0L
         private var lastPositionMs: Long = 0L
@@ -406,12 +399,10 @@ class FeedAdapter(
         private fun safePosition(): Int? = bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION }
 
         fun bind(item: MediaRecord) {
-            val keepLatchedFrame = boundId == item.id && latchedVideoId == item.id
             cancelTransientGesture()
             binding.imageView.animate().cancel()
             binding.imageView.alpha = 1f
             boundId?.let { old -> if (bound[old]?.get() === this) bound.remove(old) }
-            if (boundId != item.id) latchedVideoId = null
             boundId = item.id
             bound[item.id] = WeakReference(this)
             playerViews[binding.playerView] = WeakReference(this)
@@ -445,22 +436,14 @@ class FeedAdapter(
             // underneath the transparent PlayerView and disappears only after the first decoded
             // frame, avoiding the black gap that appeared during slow drags.
             binding.imageView.resetZoom()
-            binding.imageView.visibility = if (keepLatchedFrame) View.GONE else View.VISIBLE
-            if (!keepLatchedFrame) thumbnailLoader.load(item, binding.imageView, 1080)
+            binding.imageView.visibility = View.VISIBLE
+            thumbnailLoader.load(item, binding.imageView, 1080)
             binding.playerView.visibility = View.VISIBLE
             binding.playerView.alpha = 1f
             applySafeInsets()
             applyMediaLayout(item)
             applyChromeVisibility()
             applyActionRailPosition()
-        }
-
-        fun markVideoFrameLatched(mediaId: Long) {
-            if (boundId == mediaId) latchedVideoId = mediaId
-        }
-
-        fun clearLatchedVideoFrame() {
-            latchedVideoId = null
         }
 
         fun updateStateOnly(item: MediaRecord) {
