@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -98,6 +100,7 @@ class PlaybackCoordinator(context: Context) {
     private var desiredView: PlayerView? = null
     private var released = false
     private var singleLoop = true
+    private val trace = ArrayDeque<String>(160)
 
     var listener: Listener? = null
 
@@ -150,9 +153,11 @@ class PlaybackCoordinator(context: Context) {
         slots[view]?.let { slot ->
             if (slot.mediaId == record.id) {
                 slot.feedIndex = feedIndex
+                recordTrace("prepare reuse id=${record.id} index=$feedIndex first=${slot.renderedFirstFrame}")
                 if (slot.renderedFirstFrame) listener?.onFirstFrame(record.id, view)
                 return
             }
+            recordTrace("prepare replace old=${slot.mediaId}@${slot.feedIndex} new=${record.id}@$feedIndex")
             releaseSlot(slot)
         }
 
@@ -172,6 +177,7 @@ class PlaybackCoordinator(context: Context) {
             val slot = Slot(record.id, feedIndex, view, player, restartOnReentry)
             slots[view] = slot
             pending.remove(view)
+            recordTrace("acquired id=${record.id} index=$feedIndex slots=${slots.size}")
 
             player.playWhenReady = false
             player.volume = 0f
@@ -206,6 +212,8 @@ class PlaybackCoordinator(context: Context) {
         target.current = feedIndex
         preloadManager.setCurrentPlayingIndex(feedIndex)
         refreshManagedWindow(feedIndex)
+        trimSlots(feedIndex)
+        recordTrace("play id=${record.id} index=$feedIndex slots=${slots.size}")
 
         cancelTemporaryBoost()
         slots[view]?.takeIf { it.mediaId == record.id }?.let(::activate)
@@ -217,6 +225,9 @@ class PlaybackCoordinator(context: Context) {
         pending.remove(view)?.cancel()
         slots[view]?.takeIf { it.mediaId == mediaId }?.let(::releaseSlot)
     }
+
+    /** Recent lifecycle events, useful when a device-only one-frame flash cannot be reproduced. */
+    fun diagnosticsSnapshot(): String = synchronized(trace) { trace.joinToString("\n") }
 
     fun isCurrent(mediaId: Long): Boolean = mediaId == desiredMediaId
     fun isPlaying(): Boolean = activeSlot?.player?.isPlaying == true
@@ -333,6 +344,7 @@ class PlaybackCoordinator(context: Context) {
             override fun onRenderedFirstFrame() {
                 val slot = slots.values.firstOrNull { it.player === player } ?: return
                 slot.renderedFirstFrame = true
+                recordTrace("first-frame id=${slot.mediaId} index=${slot.feedIndex}")
                 listener?.onFirstFrame(slot.mediaId, slot.view)
             }
 
@@ -368,6 +380,7 @@ class PlaybackCoordinator(context: Context) {
         slot.player.volume = 1f
         applyEffectiveSpeed()
         if (slot.renderedFirstFrame) listener?.onFirstFrame(slot.mediaId, slot.view)
+        recordTrace("activate id=${slot.mediaId} index=${slot.feedIndex} first=${slot.renderedFirstFrame}")
         slot.player.play()
     }
 
@@ -375,8 +388,26 @@ class PlaybackCoordinator(context: Context) {
         if (slots[slot.view] !== slot) return
         slots.remove(slot.view)
         if (activeSlot === slot) activeSlot = null
+        recordTrace("release id=${slot.mediaId} index=${slot.feedIndex} slots=${slots.size}")
         slot.view.player = null
         playerPool.yield(slot.player)
+    }
+
+    /** Keep exactly the selected page and its two neighbours. Detached cached holders outside
+     * this window cannot consume a decoder indefinitely. */
+    private fun trimSlots(center: Int) {
+        slots.values.toList()
+            .filter { abs(it.feedIndex - center) > 1 }
+            .forEach(::releaseSlot)
+    }
+
+    private fun recordTrace(message: String) {
+        val line = "${SystemClock.uptimeMillis()} $message"
+        synchronized(trace) {
+            if (trace.size >= 160) trace.removeFirst()
+            trace.addLast(line)
+        }
+        Log.d("LocalFeedPlayback", line)
     }
 
     private fun applyEffectiveSpeed() {

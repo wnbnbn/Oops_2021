@@ -96,8 +96,9 @@ class HoloCardActivity : AppCompatActivity() {
         val cardHeight=cardWidth*7/5
         val holo=HoloCardView(this).apply {
             dynamic=true
-            // The dedicated viewer is a holo preview, so even an ordinary card must visibly shine.
-            minimumEffectLevel=4
+            // Keep the photograph dominant. The dedicated viewer still shows the material on an
+            // ordinary card, but no longer forces the strongest overlay over every image.
+            minimumEffectLevel=2
             ambientMotion=true
             material=runCatching {
                 HoloMaterial.valueOf(this@HoloCardActivity.getSharedPreferences("holo_viewer",MODE_PRIVATE)

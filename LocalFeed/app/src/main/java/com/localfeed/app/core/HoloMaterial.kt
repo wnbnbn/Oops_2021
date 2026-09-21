@@ -3,13 +3,11 @@ package com.localfeed.app.core
 enum class HoloMaterial(val title: String) {
     AUTO("自动"),
     AURORA("极光"),
-    PRISM("棱镜"),
     GALAXY("星河");
 
     fun nextManual(): HoloMaterial = when (this) {
         AUTO -> AURORA
-        AURORA -> PRISM
-        PRISM -> GALAXY
+        AURORA -> GALAXY
         GALAXY -> AUTO
     }
 }
@@ -19,7 +17,6 @@ object HoloMaterialRules {
         if (requested != HoloMaterial.AUTO) return requested
         return when {
             tierLevel >= 5 -> HoloMaterial.GALAXY
-            tierLevel >= 4 -> HoloMaterial.PRISM
             else -> HoloMaterial.AURORA
         }
     }

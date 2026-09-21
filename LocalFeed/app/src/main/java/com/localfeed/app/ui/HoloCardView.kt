@@ -216,17 +216,16 @@ class HoloCardView @JvmOverloads constructor(
     }
 
     private fun strength(level: Int, activity: Float): Float = when (level) {
-        1 -> .24f + activity * .08f
-        2 -> .31f + activity * .10f
-        3 -> .39f + activity * .12f
-        4 -> .52f + activity * .16f
-        else -> .62f + activity * .18f
+        1 -> .10f + activity * .03f
+        2 -> .14f + activity * .04f
+        3 -> .18f + activity * .05f
+        4 -> .23f + activity * .06f
+        else -> .28f + activity * .07f
     }
 
     private fun drawCanvasMaterial(canvas: Canvas, style: HoloMaterial, level: Int, activity: Float, radius: Float) {
         when (style) {
             HoloMaterial.AUTO, HoloMaterial.AURORA -> drawAurora(canvas, level, activity, radius)
-            HoloMaterial.PRISM -> drawPrism(canvas, level, activity, radius)
             HoloMaterial.GALAXY -> drawGalaxy(canvas, level, activity, radius)
         }
         drawGlare(canvas, level, activity, radius)
@@ -236,82 +235,66 @@ class HoloCardView @JvmOverloads constructor(
         val w = contentRect.width()
         val h = contentRect.height()
         shinePaint.shader = LinearGradient(
-            contentRect.left - w, contentRect.top + h * .1f,
-            contentRect.right + w, contentRect.bottom - h * .1f,
+            contentRect.left - w * .35f, contentRect.top + h * .08f,
+            contentRect.right + w * .35f, contentRect.bottom - h * .08f,
             intArrayOf(
-                0x00FF4672, 0xCCFF4672.toInt(), 0xB8FFD85A.toInt(), 0xA84FE8D0.toInt(),
-                0xB8668BFF.toInt(), 0xB8D765FF.toInt(), 0x00FF4672
-            ), null, Shader.TileMode.CLAMP
+                0x00FFFFFF, 0x001AD9D0, 0x426FE8DC, 0x66FFFFFF,
+                0x385D82D8, 0x001F9D95, 0x00FFFFFF
+            ), floatArrayOf(0f, .34f, .43f, .50f, .57f, .66f, 1f), Shader.TileMode.CLAMP
         )
         shaderMatrix.reset()
         shaderMatrix.setTranslate(px * w * .82f, py * h * .28f)
         shinePaint.shader?.setLocalMatrix(shaderMatrix)
-        shinePaint.alpha = (80 + level * 14 + activity * 40).toInt().coerceAtMost(178)
+        shinePaint.alpha = (25 + level * 5 + activity * 16).toInt().coerceAtMost(64)
         canvas.drawRoundRect(contentRect, radius, radius, shinePaint)
 
         texturePaint.shader = LinearGradient(
             0f, 0f, 0f, 22f * density,
-            intArrayOf(0x00FFFFFF, 0x24FFFFFF, 0x00FFFFFF, 0x16FFFFFF, 0x00FFFFFF),
+            intArrayOf(0x00FFFFFF, 0x12FFFFFF, 0x00FFFFFF, 0x0AFFFFFF, 0x00FFFFFF),
             null, Shader.TileMode.REPEAT
         )
         shaderMatrix.reset()
         shaderMatrix.setRotate(-18f, contentRect.centerX(), contentRect.centerY())
         shaderMatrix.postTranslate(px * 16f * density, py * 12f * density)
         texturePaint.shader?.setLocalMatrix(shaderMatrix)
-        texturePaint.alpha = 55 + level * 4
-        canvas.drawRoundRect(contentRect, radius, radius, texturePaint)
-    }
-
-    private fun drawPrism(canvas: Canvas, level: Int, activity: Float, radius: Float) {
-        drawAurora(canvas, level, activity, radius)
-        val spacing = 25f * density
-        texturePaint.shader = LinearGradient(
-            0f, 0f, spacing, spacing,
-            intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0xA8FFFFFF.toInt(), 0x00FFFFFF, 0x00FFFFFF),
-            floatArrayOf(0f, .40f, .49f, .58f, 1f), Shader.TileMode.REPEAT
-        )
-        shaderMatrix.reset()
-        shaderMatrix.setRotate(28f, contentRect.centerX(), contentRect.centerY())
-        shaderMatrix.postTranslate(px * 31f * density, py * 19f * density)
-        texturePaint.shader?.setLocalMatrix(shaderMatrix)
-        texturePaint.alpha = 74 + level * 5
-        canvas.drawRoundRect(contentRect, radius, radius, texturePaint)
-
-        texturePaint.shader = LinearGradient(
-            0f, 0f, spacing * .78f, spacing * .78f,
-            intArrayOf(0x00A8FFFF, 0x5867EEFF, 0x00FFFFFF, 0x54FF7BC8, 0x00A8FFFF),
-            null, Shader.TileMode.REPEAT
-        )
-        shaderMatrix.reset()
-        shaderMatrix.setRotate(-34f, contentRect.centerX(), contentRect.centerY())
-        shaderMatrix.postTranslate(-px * 24f * density, py * 27f * density)
-        texturePaint.shader?.setLocalMatrix(shaderMatrix)
-        texturePaint.alpha = 76
+        texturePaint.alpha = 22 + level * 2
         canvas.drawRoundRect(contentRect, radius, radius, texturePaint)
     }
 
     private fun drawGalaxy(canvas: Canvas, level: Int, activity: Float, radius: Float) {
-        drawAurora(canvas, level, activity, radius)
+        val w = contentRect.width()
+        shinePaint.shader = LinearGradient(
+            contentRect.left - w * .45f, contentRect.bottom,
+            contentRect.right + w * .45f, contentRect.top,
+            intArrayOf(0x001E2440, 0x002A335E, 0x465E729F, 0x58FFFFFF, 0x343C496E, 0x00151A31),
+            floatArrayOf(0f, .35f, .44f, .50f, .57f, 1f), Shader.TileMode.CLAMP
+        )
+        shaderMatrix.reset()
+        shaderMatrix.setTranslate(px * w * .72f, py * contentRect.height() * .22f)
+        shinePaint.shader?.setLocalMatrix(shaderMatrix)
+        shinePaint.alpha = (24 + level * 5 + activity * 15).toInt().coerceAtMost(62)
+        canvas.drawRoundRect(contentRect, radius, radius, shinePaint)
+
         val lightX = .5f + px * .38f
         val lightY = .5f + py * .38f
         starPaint.shader = null
         starPaint.color = Color.WHITE
-        for (i in 0 until 42) {
+        for (i in 0 until 18) {
             val nx = ((i * 37 + 11) % 101) / 100f
             val ny = ((i * 61 + 23) % 103) / 102f
             val nearLight = (1f - hypot((nx - lightX).toDouble(), (ny - lightY).toDouble()).toFloat() * 1.55f).coerceIn(0f, 1f)
             val twinkle = (sin(motionPhase * 7.4f + i * 1.73f) + 1f) * .5f
-            val alpha = ((nearLight * .72f + twinkle * .28f) * (92 + level * 20)).toInt().coerceIn(0, 210)
-            if (alpha < 22) continue
+            val alpha = ((nearLight * .78f + twinkle * .22f) * (34 + level * 8)).toInt().coerceIn(0, 92)
+            if (alpha < 16) continue
             starPaint.alpha = alpha
             val x = contentRect.left + nx * contentRect.width()
             val y = contentRect.top + ny * contentRect.height()
-            val size = (.45f + (i % 5) * .16f) * density
+            val size = (.34f + (i % 4) * .13f) * density
             canvas.drawCircle(x, y, size, starPaint)
-            if (i % 9 == 0 && nearLight > .45f) {
-                starPaint.strokeWidth = .55f * density
-                canvas.drawLine(x - size * 3.2f, y, x + size * 3.2f, y, starPaint)
-                canvas.drawLine(x, y - size * 3.2f, x, y + size * 3.2f, starPaint)
+            if (i % 8 == 0 && nearLight > .56f) {
+                starPaint.strokeWidth = .42f * density
+                canvas.drawLine(x - size * 2.5f, y, x + size * 2.5f, y, starPaint)
+                canvas.drawLine(x, y - size * 2.5f, x, y + size * 2.5f, starPaint)
             }
         }
     }
@@ -321,10 +304,10 @@ class HoloCardView @JvmOverloads constructor(
         val gy = contentRect.top + contentRect.height() * (.5f + py * .42f)
         glarePaint.shader = RadialGradient(
             gx, gy, maxOf(contentRect.width(), contentRect.height()) * .62f,
-            intArrayOf(0xD8FFFFFF.toInt(), 0x34FFFFFF, 0x00FFFFFF),
-            floatArrayOf(0f, .25f, 1f), Shader.TileMode.CLAMP
+            intArrayOf(0x78FFFFFF, 0x18FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, .18f, 1f), Shader.TileMode.CLAMP
         )
-        glarePaint.alpha = (28 + level * 13 + activity * 48).toInt().coerceAtMost(150)
+        glarePaint.alpha = (18 + level * 4 + activity * 18).toInt().coerceAtMost(58)
         canvas.drawRoundRect(contentRect, radius, radius, glarePaint)
     }
 
@@ -333,13 +316,12 @@ class HoloCardView @JvmOverloads constructor(
         edgePaint.shader = LinearGradient(
             contentRect.left, contentRect.top, contentRect.right, contentRect.bottom,
             when (resolvedMaterial()) {
-                HoloMaterial.GALAXY -> intArrayOf(0xFFFFE6A0.toInt(), 0xFFFFFFFF.toInt(), 0xFFB67BFF.toInt(), 0xFFFFE8A8.toInt())
-                HoloMaterial.PRISM -> intArrayOf(0xFF74E9FF.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF7FC8.toInt(), 0xFFFFDF72.toInt())
-                else -> intArrayOf(0x88FFFFFF.toInt(), 0xCC8AF4FF.toInt(), 0xB8FF8CC8.toInt(), 0x88FFFFFF.toInt())
+                HoloMaterial.GALAXY -> intArrayOf(0xFF60697D.toInt(), 0xFFE8ECF6.toInt(), 0xFF77849B.toInt(), 0xFF535D73.toInt())
+                else -> intArrayOf(0x887D9695.toInt(), 0xCCEEF8F5.toInt(), 0xB88CA8B8.toInt(), 0x887D9695.toInt())
             }, null, Shader.TileMode.CLAMP
         )
-        edgePaint.strokeWidth = if (level >= 4) 1.15f * density else .7f * density
-        edgePaint.alpha = if (level >= 4) 220 else 145
+        edgePaint.strokeWidth = if (level >= 4) 1.05f * density else .7f * density
+        edgePaint.alpha = if (level >= 4) 185 else 128
         val inner = RectF(contentRect).apply { inset(edgePaint.strokeWidth * .5f, edgePaint.strokeWidth * .5f) }
         canvas.drawRoundRect(inner, radius, radius, edgePaint)
     }
@@ -371,8 +353,7 @@ class HoloCardView @JvmOverloads constructor(
             shader.setFloatUniform("phase", phase)
             shader.setFloatUniform("style", when (material) {
                 HoloMaterial.AUTO, HoloMaterial.AURORA -> 0f
-                HoloMaterial.PRISM -> 1f
-                HoloMaterial.GALAXY -> 2f
+                HoloMaterial.GALAXY -> 1f
             })
             shader.setFloatUniform("strength", strength.coerceIn(0f, 1f))
             paint.shader = shader
@@ -395,23 +376,15 @@ class HoloCardView @JvmOverloads constructor(
 
                 half4 main(float2 fragCoord) {
                     float2 uv = clamp((fragCoord - origin) / size, 0.0, 1.0);
-                    float spectral = dot(uv, float2(0.72, 0.48)) + pointer.x * 0.30 - pointer.y * 0.16 + phase * 0.10;
-                    float3 rainbow = 0.5 + 0.5 * cos(6.28318 * (spectral + float3(0.00, 0.33, 0.67)));
+                    float spectral = dot(uv, float2(0.72, 0.48)) + pointer.x * 0.30 - pointer.y * 0.16 + phase * 0.06;
                     float2 lightPos = float2(0.5, 0.5) + pointer * 0.38;
-                    float glare = 1.0 - smoothstep(0.03, 0.62, distance(uv, lightPos));
-                    float waves = 0.42 + 0.58 * pow(0.5 + 0.5 * sin(spectral * 12.0), 2.0);
-                    float3 color = rainbow * waves + float3(glare * 0.72);
-                    float alpha = 0.34 + glare * 0.34;
+                    float glare = 1.0 - smoothstep(0.02, 0.48, distance(uv, lightPos));
+                    float band = exp(-pow((fract(spectral) - 0.5) * 10.5, 2.0));
+                    float3 pearl = mix(float3(0.30, 0.48, 0.50), float3(0.66, 0.72, 0.86), smoothstep(0.35, 0.65, uv.y));
+                    float3 color = pearl * band * 0.62 + float3(glare * 0.34);
+                    float alpha = 0.10 + band * 0.24 + glare * 0.16;
 
-                    if (style > 0.5 && style < 1.5) {
-                        float lineA = pow(abs(sin((uv.x + uv.y + pointer.x * 0.10) * 68.0)), 18.0);
-                        float lineB = pow(abs(sin((uv.x - uv.y - pointer.y * 0.08) * 57.0)), 20.0);
-                        float prism = clamp(lineA + lineB, 0.0, 1.0);
-                        color += float3(prism) * 0.82;
-                        alpha += prism * 0.22;
-                    }
-
-                    if (style >= 1.5) {
+                    if (style > 0.5) {
                         float2 cells = uv * float2(22.0, 30.0);
                         float2 cell = floor(cells);
                         float2 local = fract(cells);
@@ -419,14 +392,14 @@ class HoloCardView @JvmOverloads constructor(
                         float2 starPos = float2(n, hash21(cell + float2(19.0, 7.0)));
                         float star = (1.0 - smoothstep(0.01, 0.10, distance(local, starPos))) * step(0.82, n);
                         float twinkle = 0.55 + 0.45 * sin(phase * 8.0 + n * 20.0);
-                        star *= twinkle * (0.28 + glare * 0.92);
-                        color += float3(star * 1.35, star * 1.28, star * 1.50);
-                        color = mix(color, color * float3(0.80, 0.67, 1.18), 0.20);
-                        alpha += star * 0.42;
+                        star *= twinkle * (0.18 + glare * 0.62);
+                        color += float3(star * 0.72, star * 0.78, star * 0.92);
+                        color = mix(color, color * float3(0.88, 0.94, 1.06), 0.14);
+                        alpha += star * 0.18;
                     }
 
-                    alpha = clamp(alpha * strength, 0.0, 0.82);
-                    return half4(clamp(color, 0.0, 1.35), alpha);
+                    alpha = clamp(alpha * strength, 0.0, 0.22);
+                    return half4(clamp(color, 0.0, 1.0), alpha);
                 }
             """
         }
