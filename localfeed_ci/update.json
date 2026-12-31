@@ -1,6 +1,6 @@
 {
-  "version": "0.9.9",
-  "notes": "下载收件箱专项优化：独立前台复查、普通照片约 5 秒稳定窗口、照片优先、批量目录名称查询，保留完整校验和中断恢复。播放器与闪卡不变。实机验收范围见 LocalFeed/docs/V0.9.9.md。",
-  "apk_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.9/LocalFeed-v0.9.9.apk",
-  "checksum_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.9/SHA256SUMS.txt"
+  "version": "0.9.10",
+  "notes": "修复下载收件箱遗留等待记录，确认源文件缺失、暂不具备迁移条件或规则失效后结束历史记录，可用清除完成移除；不改变迁移速度、安全校验或实际文件。",
+  "apk_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.10/LocalFeed-v0.9.10.apk",
+  "checksum_url": "https://github.com/wnbnbn/Oops_2021/releases/download/localfeed-v0.9.10/SHA256SUMS.txt"
 }
