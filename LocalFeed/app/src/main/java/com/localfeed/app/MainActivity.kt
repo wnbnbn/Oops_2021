@@ -1345,11 +1345,14 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks, PlaybackCoordin
 
     private fun requestInboxScan() {
         if(!inboxForeground || isDestroyed || isFinishing || !::repository.isInitialized) return
-        if(DownloadInbox(this).rules().none { it.enabled }) return
+        val rules=DownloadInbox(this).rulesOrNull() ?: return
+        taskCenter.reconcileInboxRules(rules.associate { it.id to it.enabled })
+        if(rules.none { it.enabled }) return
         val started=repository.scanInbox(
             onEvent={ event -> if(!isDestroyed && !isFinishing) taskCenter.reportInbox(event) },
             onIndexed={ update -> runOnUiThread { applyInboxUpdate(update) } },
-            onComplete={ delay -> runOnUiThread { scheduleInboxCheck(delay) } }
+            onComplete={ delay -> runOnUiThread { scheduleInboxCheck(delay) } },
+            onSourceSnapshot={ snapshot -> if(!isDestroyed && !isFinishing) taskCenter.reconcileInboxSource(snapshot) }
         )
         if(!started) scheduleInboxCheck(2_000L)
     }

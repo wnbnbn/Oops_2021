@@ -13,6 +13,8 @@ kotlinc "$CORE/MediaRecord.kt" app/src/main/java/com/localfeed/app/data/TreeScan
 java -jar "$KOTLIN_DIR/inbox-index.jar"
 kotlinc app/src/main/java/com/localfeed/app/data/DownloadInbox.kt tools/inbox-stubs/*.kt tools/DownloadInboxTest.kt -include-runtime -d "$KOTLIN_DIR/inbox.jar"
 java -jar "$KOTLIN_DIR/inbox.jar"
+kotlinc "$CORE/InboxWork.kt" app/src/main/java/com/localfeed/app/data/DownloadInbox.kt app/src/main/java/com/localfeed/app/ui/TaskCenter.kt tools/inbox-stubs/*.kt tools/TaskCenterInboxHistoryTest.kt -include-runtime -d "$KOTLIN_DIR/inbox-history.jar"
+java -jar "$KOTLIN_DIR/inbox-history.jar"
 kotlinc "$CORE/CardGeometry.kt" tools/CardGeometryTest.kt -include-runtime -d "$KOTLIN_DIR/geometry.jar"
 java -jar "$KOTLIN_DIR/geometry.jar"
 kotlinc "$CORE/CardGames.kt" tools/CardGamesTest.kt -include-runtime -d "$KOTLIN_DIR/cards.jar"

@@ -239,7 +239,7 @@ class MediaRepository(private val context: Context) {
 
     // Independent of media library indexing. A single process-wide worker prevents overlapping copies.
     fun scanInbox(onEvent: (InboxEvent)->Unit,onIndexed: (InboxLibraryUpdate)->Unit,
-                  onComplete: (Long)->Unit): Boolean {
+                  onComplete: (Long)->Unit, onSourceSnapshot: (InboxSourceSnapshot)->Unit = {}): Boolean {
         if(!InboxWork.begin()) return false
         inboxIo.execute {
             val retry=InboxRetryPlan()
@@ -250,6 +250,7 @@ class MediaRepository(private val context: Context) {
                         if(event.status==InboxStatus.FAILED || event.status==InboxStatus.PARTIAL) retry.failure()
                         onEvent(event)
                     },
+                    onSourceSnapshot=onSourceSnapshot,
                     withFileLock={ operation -> storageLock.withLock { operation() } },
                     onSourceDeleted={ uri ->
                         db.recordsForDocument(uri).mapTo(linkedSetOf()) { old ->

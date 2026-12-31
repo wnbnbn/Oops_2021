@@ -19,6 +19,19 @@ fun main() {
     failed.failure()
     check(failed.nextDelay()==30_000L)
 
+    // Legacy UUID identity and source snapshots: absent old record becomes terminal only
+    // if it belongs to the successfully enumerated rule, not a different rule or directory.
+    val uri="content://files/tree/Inbox/document/photo"
+    val recordId=InboxHistory.taskId("rule-a|$uri")
+    check(InboxHistory.belongsToRule(recordId,uri,"rule-a"))
+    check(!InboxHistory.belongsToRule(recordId,uri,"rule-b"))
+    check(InboxHistory.obsoleteRuleReason(recordId,uri,mapOf("rule-a" to true))==null)
+    check(InboxHistory.obsoleteRuleReason(recordId,uri,mapOf("rule-a" to false))?.contains("暂停")==true)
+    check(InboxHistory.obsoleteRuleReason(recordId,uri,mapOf("rule-b" to true))?.contains("不存在")==true)
+    check(InboxHistory.missingFromSnapshot(recordId,uri,"rule-a","photo","dir",emptySet()))
+    check(!InboxHistory.missingFromSnapshot(recordId,uri,"rule-a","photo","dir",setOf("photo")))
+    check(!InboxHistory.missingFromSnapshot(recordId,uri,"rule-b","photo","dir",emptySet()))
+    check(!InboxHistory.missingFromSnapshot(recordId,uri,"rule-a","dir","dir",emptySet()))
     check(InboxWork.begin()); check(!InboxWork.begin())
     try { error("test") } catch(_:IllegalStateException) {} finally { InboxWork.end() }
     check(InboxWork.begin()); InboxWork.end()

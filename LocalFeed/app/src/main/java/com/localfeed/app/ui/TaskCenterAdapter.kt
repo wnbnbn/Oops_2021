@@ -68,7 +68,7 @@ class TaskCenterAdapter(
             val stateLabel=when {
                 t.state==TaskState.FAILED && t.detail.contains("副本状态：已校验归档") && t.detail.contains("来源状态：未删除") -> "已归档 · 来源待删除"
                 t.state==TaskState.QUEUED && t.title.startsWith("收件箱") -> "等待自动复查"
-                else -> when(t.state){TaskState.QUEUED->"排队";TaskState.RUNNING->"进行中";TaskState.DONE->"已完成";TaskState.FAILED->"失败"}
+                else -> when(t.state){TaskState.QUEUED->"排队";TaskState.RUNNING->"进行中";TaskState.DONE->"已完成";TaskState.FAILED->"失败";TaskState.CANCELLED->"已失效"}
             }
             status.text=stateLabel+" · "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(t.updatedAt)
             status.setTextColor(if(t.state==TaskState.FAILED) Color.rgb(255,110,105) else Color.rgb(145,145,153)) }

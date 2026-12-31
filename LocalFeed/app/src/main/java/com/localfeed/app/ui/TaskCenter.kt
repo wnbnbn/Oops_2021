@@ -3,11 +3,15 @@ package com.localfeed.app.ui
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.net.Uri
+import com.localfeed.app.core.InboxHistory
+import com.localfeed.app.data.InboxSourceSnapshot
+import com.localfeed.app.data.inboxDocumentKey
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class TaskState { QUEUED, RUNNING, DONE, FAILED }
+enum class TaskState { QUEUED, RUNNING, DONE, FAILED, CANCELLED }
 
 enum class TaskOperation { NONE, PERMANENT_DELETE, MOVE_TO_TRASH }
 
@@ -95,7 +99,7 @@ class TaskCenter(context: Context) {
 
     /** One durable task per inbox file, updated through all stages, never generic failure only. */
     @Synchronized fun reportInbox(event: com.localfeed.app.data.InboxEvent) {
-        val id=UUID.nameUUIDFromBytes(("inbox:"+event.key).toByteArray(Charsets.UTF_8)).toString()
+        val id=InboxHistory.taskId(event.key)
         val state=when(event.status) {
             com.localfeed.app.data.InboxStatus.WAITING -> TaskState.QUEUED
             com.localfeed.app.data.InboxStatus.RUNNING -> TaskState.RUNNING
@@ -109,10 +113,49 @@ class TaskCenter(context: Context) {
         commit(forcePersist=terminal, durable=terminal, forceNotify=terminal)
     }
 
+    private fun MediaTask.isInboxWaiting(): Boolean =
+        operation==TaskOperation.NONE && state==TaskState.QUEUED &&
+            title.startsWith("收件箱 · ") && thumbnailUri.isNotBlank()
+
+    // Called with valid rule configuration only. Close history, not the underlying file job.
+    @Synchronized fun reconcileInboxRules(rules: Map<String,Boolean>) {
+        closeInboxWaiting { task -> InboxHistory.obsoleteRuleReason(task.id,task.thumbnailUri,rules) }
+    }
+
+    // Only successful, complete source enumeration can establish that an old source is absent.
+    @Synchronized fun reconcileInboxSource(snapshot: InboxSourceSnapshot) {
+        closeInboxWaiting { task ->
+            val documentKey=inboxDocumentKey(Uri.parse(task.thumbnailUri))
+            when {
+                InboxHistory.missingFromSnapshot(task.id,task.thumbnailUri,snapshot.ruleId,
+                    documentKey,snapshot.directoryKey,snapshot.presentKeys) ->
+                    "来源文件已不在收件箱目录，归档状态未确认"
+                InboxHistory.belongsToRule(task.id,task.thumbnailUri,snapshot.ruleId) &&
+                    documentKey in snapshot.ignoredKeys ->
+                    "来源文件当前不符合迁移条件（例如空文件或临时文件），符合条件后会重新检查"
+                else -> null
+            }
+        }
+    }
+
+    private fun closeInboxWaiting(reason: (MediaTask)->String?) {
+        var changed=false
+        for(i in tasks.indices) {
+            val task=tasks[i]
+            if(!task.isInboxWaiting()) continue
+            val why=reason(task) ?: continue
+            tasks[i]=task.copy(state=TaskState.CANCELLED,
+                detail="阶段：历史等待记录已结束\n结果：$why\n未删除或移动任何文件；可通过清除完成移除记录。\n\n原任务：\n"+task.detail,
+                updatedAt=System.currentTimeMillis())
+            changed=true
+        }
+        if(changed) commit(forcePersist=true,durable=true,forceNotify=true)
+    }
+
     @Synchronized fun snapshot(): List<MediaTask> = tasks.toList()
 
     @Synchronized fun clearFinished() {
-        tasks.removeAll { it.state == TaskState.DONE || it.state == TaskState.FAILED }
+        tasks.removeAll { it.state in setOf(TaskState.DONE, TaskState.FAILED, TaskState.CANCELLED) }
         commit(forcePersist = true, durable = true, forceNotify = true)
     }
 
@@ -138,7 +181,7 @@ class TaskCenter(context: Context) {
     private fun commit(forcePersist: Boolean, durable: Boolean = false, forceNotify: Boolean = false) {
         while(tasks.size>80) {
             // Inbox histories must never evict an active, resumable deletion task.
-            val index=tasks.indexOfLast { it.state==TaskState.DONE || it.state==TaskState.FAILED }
+            val index=tasks.indexOfLast { it.state in setOf(TaskState.DONE, TaskState.FAILED, TaskState.CANCELLED) }
                 .takeIf { it>=0 } ?: tasks.indexOfLast { it.operation==TaskOperation.NONE }
             if(index<0) break
             tasks.removeAt(index)

@@ -42,3 +42,25 @@ class InboxRetryPlan(private val clock: () -> Long = { System.nanoTime()/1_000_0
         return minOf(idle,earliest?.let { it-clock() } ?: idle).coerceIn(1_000L,30_000L)
     }
 }
+
+/** Stable identity shared with legacy task history. Never touches files or transfer journals. */
+object InboxHistory {
+    fun taskId(eventKey: String): String =
+        java.util.UUID.nameUUIDFromBytes(("inbox:"+eventKey).toByteArray(Charsets.UTF_8)).toString()
+
+    fun belongsToRule(recordId: String, uri: String, ruleId: String): Boolean =
+        uri.isNotBlank() && recordId==taskId("$ruleId|$uri")
+
+    fun obsoleteRuleReason(taskId: String, uri: String, rules: Map<String,Boolean>): String? {
+        val rule=rules.entries.firstOrNull { belongsToRule(taskId,uri,it.key) }
+        return when {
+            rule==null -> "原收件箱规则已不存在"
+            !rule.value -> "收件箱规则已暂停"
+            else -> null
+        }
+    }
+
+    fun missingFromSnapshot(taskId: String, uri: String, ruleId: String,
+                            documentKey: String, directoryKey: String, presentKeys: Set<String>): Boolean =
+        belongsToRule(taskId,uri,ruleId) && documentKey!=directoryKey && documentKey !in presentKeys
+}

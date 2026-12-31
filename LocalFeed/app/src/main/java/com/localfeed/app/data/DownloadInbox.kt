@@ -20,15 +20,24 @@ data class InboxArchive(
 
 data class InboxRule(val id: String, val source: String, val target: String, val enabled: Boolean = true)
 
+/** Emitted only after a verified directory listing, including an empty source folder. */
+data class InboxSourceSnapshot(val ruleId: String, val directoryKey: String, val presentKeys: Set<String>,
+                               val ignoredKeys: Set<String> = emptySet())
+
+fun inboxDocumentKey(uri: Uri): String = runCatching {
+    uri.authority + "|" + DocumentsContract.getDocumentId(uri)
+}.getOrDefault(uri.toString())
+
 /** Single-worker inbox. Source deletion only follows a verified, durable copy. */
 class DownloadInbox(private val context: Context, private val clock: () -> Long = System::currentTimeMillis) {
     private val prefs = context.getSharedPreferences("localfeed_inboxes", Context.MODE_PRIVATE)
     private val photoExtensions=setOf("jpg","jpeg","png","webp","bmp","avif","heic")
     private fun photoName(name: String)=name.substringAfterLast('.',"").lowercase() in photoExtensions
-    fun rules(): List<InboxRule> = runCatching {
+    fun rulesOrNull(): List<InboxRule>? = runCatching {
         val a = JSONArray(prefs.getString("rules","[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map { InboxRule(it.getString("id"),it.getString("source"),it.getString("target"),it.optBoolean("enabled",true)) }
-    }.getOrDefault(emptyList())
+    }.getOrNull()
+    fun rules(): List<InboxRule> = rulesOrNull().orEmpty()
     private fun store(rules: List<InboxRule>) {
         val a=JSONArray(); rules.forEach { a.put(JSONObject().put("id",it.id).put("source",it.source).put("target",it.target).put("enabled",it.enabled)) }
         check(prefs.edit().putString("rules",a.toString()).commit()) { "收件箱配置保存失败" }
@@ -76,7 +85,8 @@ class DownloadInbox(private val context: Context, private val clock: () -> Long 
         onProgress: (String)->Unit = {},
         withFileLock: (() -> Unit) -> Unit = { it() },
         onArchived: (InboxArchive) -> Unit = {},
-        onSourceDeleted: (String) -> Set<Long> = { emptySet() }
+        onSourceDeleted: (String) -> Set<Long> = { emptySet() },
+        onSourceSnapshot: (InboxSourceSnapshot) -> Unit = {}
     ) {
         // SharedPreferences.all copies the map; read once rather than once per media file.
         val transfers = prefs.all.keys.filter { it.startsWith("transfer:") }.associateByTo(linkedMapOf()) {
@@ -93,7 +103,14 @@ class DownloadInbox(private val context: Context, private val clock: () -> Long 
                 check(target.canRead() && target.canWrite()) { "归档目录不可读写，请重新授权归档目录" }
                 directory.stage="读取来源目录"
                 val files=listChecked(source)
+                // A failed/partial listing never issues a snapshot. A legitimate empty listing
+                // can close history for missing sources without touching the transfer journal.
+                val snapshot=InboxSourceSnapshot(rule.id,inboxDocumentKey(source.uri),
+                    files.mapTo(linkedSetOf()) { inboxDocumentKey(it.uri) })
+                fun stillConfigured()=rules().any { it.id==rule.id && it.enabled && it.source==rule.source && it.target==rule.target }
+                if(stillConfigured()) onSourceSnapshot(snapshot)
                 if(files.isEmpty()) return@forEach
+                val ignoredKeys=linkedSetOf<String>()
                 var checkedMarker=false
                 var count=0
                 // Ready photos first: a large video must not unnecessarily delay a batch of images.
@@ -128,6 +145,10 @@ class DownloadInbox(private val context: Context, private val clock: () -> Long 
                                     catch(e: Exception) { trace.failure(e) }
                                 }
                             }
+                        } else {
+                            // A present but no longer eligible source (e.g. a zero-byte file)
+                            // is not an active waiting task. Only existing UI history is closed.
+                            ignoredKeys+=inboxDocumentKey(file.uri)
                         }
                     } catch(e: Exception) { trace.failure(e) }
                     // Publication is outside the lock and happens for every verified archive,
@@ -137,6 +158,8 @@ class DownloadInbox(private val context: Context, private val clock: () -> Long 
                             removedSourceIds=removedIds)
                     )
                 }
+                if(ignoredKeys.isNotEmpty() && stillConfigured())
+                    onSourceSnapshot(snapshot.copy(ignoredKeys=ignoredKeys))
                 if(count>0) {
                     directory.stage="目录检查完成"
                     directory.report(InboxStatus.DONE,"已检查 "+count+" 个候选文件；逐项状态见文件任务")
@@ -160,9 +183,7 @@ class DownloadInbox(private val context: Context, private val clock: () -> Long 
         return hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
-    private fun documentKey(uri: Uri): String = runCatching {
-        uri.authority + "|" + DocumentsContract.getDocumentId(uri)
-    }.getOrDefault(uri.toString())
+    private fun documentKey(uri: Uri): String = inboxDocumentKey(uri)
 
     private fun sameDocument(a: Uri,b: Uri): Boolean {
         if(a==b) return true

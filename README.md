@@ -4,7 +4,7 @@ LocalFeed 是一个 Android 本地媒体浏览器，提供短视频式纵向 Fee
 
 > 当前开发分支：`localfeed-build`
 >
-> 当前版本：`0.9.9`（versionCode 27）
+> 当前版本：`0.9.10`（versionCode 28）
 >
 > Android 包名：`com.localfeed.app`
 >
@@ -318,3 +318,7 @@ python3 localfeed_ci/verify_v05_source.py
 ## v0.9.9 下载收件箱专项优化
 
 前台独立复查、照片约 5 秒稳定窗口、照片优先、批量目录名称查询。详见 [V0.9.9](LocalFeed/docs/V0.9.9.md)。保留完整归档校验及恢复机制。
+
+## v0.9.10 收件箱历史记录修复
+
+确认为不存在或不再满足迁移条件的历史等待任务可结束并清除，迁移机制不变。见 [V0.9.10](LocalFeed/docs/V0.9.10.md)。

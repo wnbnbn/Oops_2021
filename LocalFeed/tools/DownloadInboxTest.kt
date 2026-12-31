@@ -13,6 +13,29 @@ fun fixture():Pair<Context,DownloadInbox> {
 fun stable(c:Context) { c.prefs.values.keys.filter { it.startsWith("seen:") }.forEach { c.prefs.values[it]=0L } }
 fun main() {
     // Controllable wall clock: ordinary photos wait 5s, mutations reset the window.
+    // Successful empty enumeration closes stale UI history; provider failure never does.
+    val (stale,staleInbox)=fixture()
+    val staleSnapshots=mutableListOf<InboxSourceSnapshot>()
+    val stalePath="content://files/tree/Pictures/Inbox/image"
+    staleInbox.scan(onEvent={},onSourceSnapshot={staleSnapshots+=it})
+    check(staleSnapshots.single().presentKeys.contains(inboxDocumentKey(Uri.parse(stalePath))))
+    val savedSource=stale.nodes.remove(stalePath)!!
+    stale.nodes.values.forEach { it.children.remove(stalePath) }
+    staleSnapshots.clear()
+    staleInbox.scan(onEvent={},onSourceSnapshot={staleSnapshots+=it})
+    check(staleSnapshots.size==1 && staleSnapshots.single().presentKeys.isEmpty())
+    stale.contentResolver.failList=true
+    staleSnapshots.clear()
+    staleInbox.scan(onEvent={},onSourceSnapshot={staleSnapshots+=it})
+    check(staleSnapshots.isEmpty())
+    stale.contentResolver.failList=false
+    stale.nodes[stalePath]=Node("image.jpg",bytes=byteArrayOf())
+    stale.nodes.getValue("content://files/tree/Pictures/Inbox").children+=stalePath
+    staleInbox.scan(onEvent={},onSourceSnapshot={staleSnapshots+=it})
+    check(staleSnapshots.last().ignoredKeys==setOf(inboxDocumentKey(Uri.parse(stalePath))))
+    check(stale.nodes.containsKey(stalePath)) // Closing history never deletes a zero-byte source.
+    // Source history cleanup does not perform any file mutation.
+    check(savedSource.bytes.contentEquals("image bytes".toByteArray()))
     val (timed,unused)=fixture()
     var now=100_000L
     val timeInbox=DownloadInbox(timed) { now }
