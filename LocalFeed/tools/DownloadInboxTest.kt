@@ -12,6 +12,65 @@ fun fixture():Pair<Context,DownloadInbox> {
 }
 fun stable(c:Context) { c.prefs.values.keys.filter { it.startsWith("seen:") }.forEach { c.prefs.values[it]=0L } }
 fun main() {
+    // Controllable wall clock: ordinary photos wait 5s, mutations reset the window.
+    val (timed,unused)=fixture()
+    var now=100_000L
+    val timeInbox=DownloadInbox(timed) { now }
+    val sourcePath="content://files/tree/Pictures/Inbox/image"
+    val timing=mutableListOf<InboxEvent>()
+    timeInbox.scan({ timing+=it })
+    check(timing.last { it.status==InboxStatus.WAITING }.retryAfterMs==5_000L)
+    now+=4_999L
+    timeInbox.scan({ timing+=it })
+    check(timing.last { it.status==InboxStatus.WAITING }.retryAfterMs==1L)
+    check(timed.nodes.containsKey(sourcePath))
+    timed.nodes.getValue(sourcePath).modified++
+    now+=1L
+    timeInbox.scan({ timing+=it })
+    check(timing.last { it.status==InboxStatus.WAITING }.retryAfterMs==5_000L)
+    now+=5_000L
+    timeInbox.scan({ timing+=it })
+    check(!timed.nodes.containsKey(sourcePath))
+    // A changing file must be re-observed when the shared write lock becomes available.
+    val (race,raceInbox)=fixture()
+    var firstLockCalls=0
+    raceInbox.scan(onEvent={},withFileLock={ op -> firstLockCalls++; op() })
+    check(firstLockCalls==0) // Waiting candidates do not acquire the write lock.
+    stable(race)
+    raceInbox.scan(onEvent={},withFileLock={ op ->
+        race.nodes.getValue(sourcePath).modified++
+        op()
+    })
+    check(race.nodes.containsKey(sourcePath))
+    check(race.nodes.values.none { it.name.startsWith(".localfeed-") })
+    val (video,unusedVideo)=fixture()
+    video.nodes.getValue(sourcePath).name="video.mp4"
+    val videoInbox=DownloadInbox(video) { now }
+    videoInbox.scan({ timing+=it })
+    check(timing.last { it.status==InboxStatus.WAITING }.retryAfterMs==30_000L)
+    now+=5_000L
+    videoInbox.scan({ timing+=it })
+    check(video.nodes.containsKey(sourcePath))
+    now+=25_000L
+    videoInbox.scan({ timing+=it })
+    check(!video.nodes.containsKey(sourcePath))
+    val (priority,priorityInbox)=fixture()
+    val sourceRoot="content://files/tree/Pictures/Inbox"
+    priority.nodes[sourceRoot+"/video"]=Node("large.mp4",bytes="video".toByteArray())
+    priority.nodes.getValue(sourceRoot).children.add(0,sourceRoot+"/video")
+    priorityInbox.scan({}); stable(priority)
+    val priorityOrder=mutableListOf<String>()
+    priorityInbox.scan(onEvent={},onArchived={priorityOrder+=it.name})
+    check(priorityOrder==listOf("image.jpg","large.mp4"))
+    // A same-name file must remain intact, even with the projected name map.
+    val (collision,collisionInbox)=fixture()
+    val target="content://files/tree/Archive"
+    val existing=target+"/existing"
+    collision.nodes[existing]=Node("image.jpg",bytes="existing photo".toByteArray())
+    collision.nodes.getValue(target).children+=existing
+    collisionInbox.scan({}); stable(collision); collisionInbox.scan({})
+    check(collision.nodes.getValue(existing).bytes.contentEquals("existing photo".toByteArray()))
+    check(collision.nodes.values.any { it.name.startsWith("image-") && it.name.endsWith(".jpg") })
     val (c,inbox)=fixture(); val events=mutableListOf<InboxEvent>()
     inbox.scan({ events+=it }); check(events.any { it.status==InboxStatus.WAITING })
     check(c.nodes.containsKey("content://files/tree/Pictures/Inbox/image"))

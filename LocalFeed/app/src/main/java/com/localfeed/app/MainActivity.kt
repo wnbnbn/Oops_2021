@@ -6,6 +6,8 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -29,6 +31,8 @@ import androidx.viewpager2.widget.ViewPager2
 import com.localfeed.app.core.MediaKind
 import com.localfeed.app.core.MediaRecord
 import com.localfeed.app.core.RandomPreferences
+import com.localfeed.app.data.DownloadInbox
+import com.localfeed.app.data.InboxLibraryUpdate
 import com.localfeed.app.data.DuplicateGroup
 import com.localfeed.app.data.FolderInfo
 import com.localfeed.app.data.MediaPathUtils
@@ -103,6 +107,9 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks, PlaybackCoordin
     private var longVideoMs = 10L * 60 * 1000
     private var globalFillMode = true
     private var scanInProgress = false
+    private val inboxHandler=Handler(Looper.getMainLooper())
+    private var inboxForeground=false
+    private val inboxTick=Runnable { requestInboxScan() }
     private var backgroundedAt = 0L
     private var randomPreferences = RandomPreferences()
     private var actionRailBottomDp = 170
@@ -164,10 +171,10 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks, PlaybackCoordin
                 .onFailure { Toast.makeText(this, "归档目录授权失败", Toast.LENGTH_LONG).show() }
                 .onSuccess {
                     AlertDialog.Builder(this).setTitle("添加下载收件箱？")
-                        .setMessage("扫描时，会将来源目录内已稳定至少 30 秒的视频与图片转移到归档目录。校验成功后删除来源文件；同名文件不会覆盖。仅处理目录内文件，不包含子目录。\n\n来源：${DocumentFile.fromTreeUri(this, source)?.name}\n归档：${DocumentFile.fromTreeUri(this, target)?.name}")
+                        .setMessage("将在前台自动检查来源目录，普通照片稳定约 5 秒、视频及其他媒体约 30 秒后转移到归档目录。校验成功后删除来源文件；同名文件不会覆盖。仅处理目录内文件，不包含子目录。\n\n来源：${DocumentFile.fromTreeUri(this, source)?.name}\n归档：${DocumentFile.fromTreeUri(this, target)?.name}")
                         .setNegativeButton("取消", null).setPositiveButton("添加") { _, _ ->
                             runCatching { com.localfeed.app.data.DownloadInbox(this).add(source,target); repository.addFolder(target) }
-                                .onSuccess { showInboxMenu() }.onFailure { Toast.makeText(this,it.message,Toast.LENGTH_LONG).show() }
+                                .onSuccess { scheduleInboxCheck(0L); showInboxMenu() }.onFailure { Toast.makeText(this,it.message,Toast.LENGTH_LONG).show() }
                         }.show()
                 }
         }
@@ -762,11 +769,12 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks, PlaybackCoordin
         AlertDialog.Builder(this).setTitle("下载收件箱").setItems(labels.toTypedArray()) { _, index ->
             when(index) {
                 rules.size -> pickInboxSource.launch(null)
-                rules.size+1 -> scanAll()
+                rules.size+1 -> scheduleInboxCheck(0L)
                 else -> {
                     val rule=rules[index]
                     AlertDialog.Builder(this).setTitle("收件箱设置").setItems(arrayOf(if(rule.enabled) "暂停转移" else "启用转移", "移除配置（保留所有文件）")) { _, action ->
                         if(action==0) inbox.toggle(rule.id) else inbox.remove(rule.id)
+                        scheduleInboxCheck(0L)
                         showInboxMenu()
                     }.show()
                 }
@@ -1322,27 +1330,44 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks, PlaybackCoordin
                 if (summary.authorizationNeeded > 0) taskCenter.fail(taskId, "$detail · ${summary.authorizationNeeded} 个目录需重新授权") else taskCenter.finish(taskId, detail)
                 if (b.feedPager.visibility == View.VISIBLE) b.feedPager.post { settlePage(currentFeedPosition) }
             } },
-            onInboxEvent = { event -> if(!isDestroyed && !isFinishing) taskCenter.reportInbox(event) },
-            onInboxIndexed = { update -> runOnUiThread {
-                if(isDestroyed || isFinishing) return@runOnUiThread
-                val movedAway=media.filter { it.id in update.removedIds }
-                // Only a physically removed source can invalidate an active queue item.
-                // New arrivals must never reshuffle or detach the currently playing video.
-                if(movedAway.isNotEmpty() && session.queue.any { it.id in update.removedIds }) excludeFromActiveUi(movedAway)
-                val pending=pendingFileTargetIds()
-                val merged=media.filterNot { it.id in update.removedIds }.associateByTo(linkedMapOf()) { it.id }
-                update.records.filterNot { it.id in pending }.forEach { merged[it.id]=it }
-                media=merged.values.toList()
-                session.replaceSource(media)
-                deferredAlbumRefresh=true
-                refreshAlbumWhenVisible()
-                updateEmptyState()
-            } },
             onFailed = { message -> runOnUiThread {
                 scanInProgress = false
                 taskCenter.fail(taskId, message)
             } }
         )
+    }
+
+    private fun scheduleInboxCheck(delayMs: Long) {
+        inboxHandler.removeCallbacks(inboxTick)
+        if(inboxForeground && !isDestroyed && !isFinishing)
+            inboxHandler.postDelayed(inboxTick,delayMs)
+    }
+
+    private fun requestInboxScan() {
+        if(!inboxForeground || isDestroyed || isFinishing || !::repository.isInitialized) return
+        if(DownloadInbox(this).rules().none { it.enabled }) return
+        val started=repository.scanInbox(
+            onEvent={ event -> if(!isDestroyed && !isFinishing) taskCenter.reportInbox(event) },
+            onIndexed={ update -> runOnUiThread { applyInboxUpdate(update) } },
+            onComplete={ delay -> runOnUiThread { scheduleInboxCheck(delay) } }
+        )
+        if(!started) scheduleInboxCheck(2_000L)
+    }
+
+    private fun applyInboxUpdate(update: InboxLibraryUpdate) {
+        if(isDestroyed || isFinishing) return
+        val movedAway=media.filter { it.id in update.removedIds }
+        // Only a physically removed source can invalidate an active queue item.
+        // New arrivals must never reshuffle or detach the currently playing video.
+        if(movedAway.isNotEmpty() && session.queue.any { it.id in update.removedIds }) excludeFromActiveUi(movedAway)
+        val pending=pendingFileTargetIds()
+        val merged=media.filterNot { it.id in update.removedIds }.associateByTo(linkedMapOf()) { it.id }
+        update.records.filterNot { it.id in pending }.forEach { merged[it.id]=it }
+        media=merged.values.toList()
+        session.replaceSource(media)
+        deferredAlbumRefresh=true
+        refreshAlbumWhenVisible()
+        updateEmptyState()
     }
 
     private fun recordScanSummary(summary: ScanSummary, auto: Boolean) {
@@ -2099,6 +2124,8 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks, PlaybackCoordin
 
     override fun onResume() {
         super.onResume()
+        inboxForeground=true
+        scheduleInboxCheck(0L)
         val now = System.currentTimeMillis()
         val wasAway = backgroundedAt > 0L && now - backgroundedAt >= 5_000L
         val scanDebounced = now - prefs.getLong("last_import_at", 0L) >= 30_000L
@@ -2108,6 +2135,8 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks, PlaybackCoordin
     }
 
     override fun onStop() {
+        inboxForeground=false
+        inboxHandler.removeCallbacks(inboxTick)
         if (::feedAdapter.isInitialized && currentFeedPosition in 0 until feedAdapter.itemCount) {
             savePlaybackPosition(feedAdapter.itemAt(currentFeedPosition).id)
         }
@@ -2116,6 +2145,8 @@ class MainActivity : AppCompatActivity(), FeedAdapter.Callbacks, PlaybackCoordin
     }
 
     override fun onDestroy() {
+        inboxForeground=false
+        inboxHandler.removeCallbacks(inboxTick)
         albumQueryIo.shutdownNow(); playback.release(); thumbnails.release(); super.onDestroy()
     }
 

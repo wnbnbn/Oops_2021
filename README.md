@@ -4,7 +4,7 @@ LocalFeed 是一个 Android 本地媒体浏览器，提供短视频式纵向 Fee
 
 > 当前开发分支：`localfeed-build`
 >
-> 当前版本：`0.9.6`（versionCode 24）
+> 当前版本：`0.9.9`（versionCode 27）
 >
 > Android 包名：`com.localfeed.app`
 >
@@ -314,3 +314,7 @@ python3 localfeed_ci/verify_v05_source.py
 闪卡材质扩展为极光、棱镜和星河三类，支持自动等级映射和页面内纯图标切换。Android 13 以上启用 AGSL RuntimeShader，旧系统使用 Canvas 兼容层。图片、裁剪、反光和触摸统一使用同一内容矩形，完整显示的空白区域由同图暗化模糊层填充。
 
 实现边界与真机验收见 [V0.9.6](LocalFeed/docs/V0.9.6.md)。
+
+## v0.9.9 下载收件箱专项优化
+
+前台独立复查、照片约 5 秒稳定窗口、照片优先、批量目录名称查询。详见 [V0.9.9](LocalFeed/docs/V0.9.9.md)。保留完整归档校验及恢复机制。

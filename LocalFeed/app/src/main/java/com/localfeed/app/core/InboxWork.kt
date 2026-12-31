@@ -27,3 +27,18 @@ class InboxBatchQueue<T> {
     }
     @Synchronized fun isEmpty(): Boolean = pending.isEmpty()
 }
+
+/** Plan a bounded follow-up from each observation, not from the end of a long batch. */
+class InboxRetryPlan(private val clock: () -> Long = { System.nanoTime()/1_000_000L }) {
+    private var earliest: Long? = null
+    private var failed=false
+    fun waiting(delayMs: Long) {
+        val at=clock()+delayMs.coerceAtLeast(0L)
+        earliest=minOf(earliest ?: at,at)
+    }
+    fun failure() { failed=true }
+    fun nextDelay(): Long {
+        val idle=if(failed && earliest==null) 30_000L else 10_000L
+        return minOf(idle,earliest?.let { it-clock() } ?: idle).coerceIn(1_000L,30_000L)
+    }
+}

@@ -13,6 +13,7 @@ class SharedPreferences {
         fun putLong(k:String,v:Long)=apply { updates[k]=v }
         fun remove(k:String)=apply { removals+=k }
         fun commit():Boolean { removals.forEach { p.values.remove(it) }; p.values.putAll(updates); return true }
+        fun apply() { commit() }
     }
 }
 class Node(var name:String,val directory:Boolean=false,var bytes:ByteArray=byteArrayOf(),var modified:Long=1) {

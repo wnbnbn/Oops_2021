@@ -10,7 +10,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 enum class InboxStatus { WAITING, RUNNING, DONE, FAILED, PARTIAL }
-data class InboxEvent(val key: String, val name: String, val uri: String, val status: InboxStatus, val detail: String)
+data class InboxEvent(val key: String, val name: String, val uri: String, val status: InboxStatus, val detail: String, val retryAfterMs: Long? = null)
 
 data class InboxArchive(
     val rootUri: String, val documentUri: String, val sourceUri: String,
@@ -21,8 +21,10 @@ data class InboxArchive(
 data class InboxRule(val id: String, val source: String, val target: String, val enabled: Boolean = true)
 
 /** Single-worker inbox. Source deletion only follows a verified, durable copy. */
-class DownloadInbox(private val context: Context) {
+class DownloadInbox(private val context: Context, private val clock: () -> Long = System::currentTimeMillis) {
     private val prefs = context.getSharedPreferences("localfeed_inboxes", Context.MODE_PRIVATE)
+    private val photoExtensions=setOf("jpg","jpeg","png","webp","bmp","avif","heic")
+    private fun photoName(name: String)=name.substringAfterLast('.',"").lowercase() in photoExtensions
     fun rules(): List<InboxRule> = runCatching {
         val a = JSONArray(prefs.getString("rules","[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map { InboxRule(it.getString("id"),it.getString("source"),it.getString("target"),it.optBoolean("enabled",true)) }
@@ -56,12 +58,11 @@ class DownloadInbox(private val context: Context) {
         var archiveUri=""
         val steps=mutableListOf<String>()
         fun step(value: String) { stage=value; steps+=value; report(InboxStatus.RUNNING,"正在"+value) }
-        fun report(status: InboxStatus, reason: String) {
-            val detail="阶段："+stage+"\n文件："+name+"\n来源："+sourceLabel+"\n归档："+targetLabel+
-                "\n结果："+reason+"\n来源状态："+(if(sourceDeleted) "已删除" else "未删除（保留来源）")+
+        fun report(status: InboxStatus, reason: String, retryAfterMs: Long? = null) {
+            val detail="阶段："+stage+"\n结果："+reason+"\n来源："+sourceLabel+"\n文件："+name+"\n归档："+targetLabel+"\n来源状态："+(if(sourceDeleted) "已删除" else "未删除（保留来源）")+
                 "\n副本状态："+(if(archiveReady) "已校验归档" else "尚未完成归档校验")+
                 (if(archiveUri.isBlank()) "" else "\n副本位置："+archiveUri)+"\n\n本次步骤：\n"+steps.joinToString("\n")
-            emit(InboxEvent(rule.id+"|"+uri,name,uri,status,detail))
+            emit(InboxEvent(rule.id+"|"+uri,name,uri,status,detail,retryAfterMs))
         }
         fun failure(e: Exception) {
             val causes=generateSequence<Throwable>(e) { it.cause }.take(6).joinToString("\n") {
@@ -84,36 +85,51 @@ class DownloadInbox(private val context: Context) {
         rules().filter { it.enabled }.forEach { rule ->
             var directory=Trace(rule,"下载收件箱",rule.source,rule.source,rule.target,onEvent)
             try {
-                directory.step("检查目录授权")
+                directory.stage="检查目录授权"
                 val source=DocumentFile.fromTreeUri(context,Uri.parse(rule.source)) ?: error("来源目录不可用")
                 val target=DocumentFile.fromTreeUri(context,Uri.parse(rule.target)) ?: error("归档目录不可用")
                 directory=Trace(rule,"下载收件箱",rule.source,source.name ?: rule.source,target.name ?: rule.target,onEvent)
                 check(source.canRead()) { "来源目录不可读，请重新授权来源目录" }
                 check(target.canRead() && target.canWrite()) { "归档目录不可读写，请重新授权归档目录" }
-                // Failure to recreate a marker must not prevent valid transfers.
-                runCatching { if(target.findFile(".nomedia")==null) target.createFile("application/octet-stream",".nomedia") }
-                directory.step("读取来源目录")
+                directory.stage="读取来源目录"
+                val files=listChecked(source)
+                if(files.isEmpty()) return@forEach
+                var checkedMarker=false
                 var count=0
-                for (file in listChecked(source)) {
+                // Ready photos first: a large video must not unnecessarily delay a batch of images.
+                val ordered=files.map { it to (it.name ?: "文件") }.sortedBy { if(photoName(it.second)) 0 else 1 }
+                for ((file,name) in ordered) {
                     // Changes take effect at file boundaries; never abandon an in-flight copy.
                     if (rules().none { it.id == rule.id && it.enabled && it.target == rule.target }) break
-                    val trace=Trace(rule,file.name ?: "文件",file.uri.toString(),source.name ?: rule.source,target.name ?: rule.target,onEvent)
+                    val trace=Trace(rule,name,file.uri.toString(),directory.sourceLabel,directory.targetLabel,onEvent)
                     var removedIds = emptySet<Long>()
-                    withFileLock {
-                        try {
-                            trace.stage="读取文件属性"
-                            if(eligible(file)) {
-                                count++; onProgress("收件箱检查 · "+trace.name)
-                                transferWhenStable(file,target,trace,transfers)
+                    try {
+                        trace.stage="读取文件属性"
+                        if(eligible(file)) {
+                            count++; onProgress("收件箱检查 · "+trace.name)
+                            // Observation needs no shared write lock, and starts while a library scan runs.
+                            if(stableSignature(file,trace)!=null) withFileLock {
+                                try {
+                                    // Re-read after acquiring the lock: a downloader could have written
+                                    // while another task held it. Never transfer a newly changed file.
+                                    val signature=stableSignature(file,trace)
+                                    if(signature!=null) {
+                                        // Do not enumerate a large archive directory while files are merely waiting.
+                                        if(!checkedMarker) {
+                                            checkedMarker=true
+                                            runCatching { if(".nomedia" !in checkedNames(target).values) target.createFile("application/octet-stream",".nomedia") }
+                                        }
+                                        transferStable(file,target,trace,transfers,signature)
+                                    }
+                                } catch(e: Exception) { trace.failure(e) }
+                                // Remove the exact source rows immediately while holding the file lock.
+                                if (trace.sourceDeleted) {
+                                    try { removedIds = onSourceDeleted(trace.uri) }
+                                    catch(e: Exception) { trace.failure(e) }
+                                }
                             }
-                        } catch(e: Exception) { trace.failure(e) }
-                        // Remove the exact source rows immediately while holding the file lock.
-                        // Delaying this lookup could delete a NEW download which reuses its URI.
-                        if (trace.sourceDeleted) {
-                            try { removedIds = onSourceDeleted(trace.uri) }
-                            catch(e: Exception) { trace.failure(e) }
                         }
-                    }
+                    } catch(e: Exception) { trace.failure(e) }
                     // Publication is outside the lock and happens for every verified archive,
                     // including a partial success whose source could not be deleted.
                     if (trace.archiveReady && trace.archiveUri.isNotBlank()) onArchived(
@@ -121,8 +137,10 @@ class DownloadInbox(private val context: Context) {
                             removedSourceIds=removedIds)
                     )
                 }
-                directory.stage="目录检查完成"
-                directory.report(InboxStatus.DONE,"已检查 "+count+" 个候选文件；逐项状态见文件任务")
+                if(count>0) {
+                    directory.stage="目录检查完成"
+                    directory.report(InboxStatus.DONE,"已检查 "+count+" 个候选文件；逐项状态见文件任务")
+                }
             } catch(e: Exception) { directory.failure(e) }
         }
     }
@@ -168,6 +186,24 @@ class DownloadInbox(private val context: Context) {
         check(files.map { DocumentsContract.getDocumentId(it.uri) }.toSet()==ids) { "目录读取不完整或仍在变化，下次扫描重试；保留来源" }
         return files
     }
+    // Read names in one cursor rather than invoking DocumentFile.name for every sibling.
+    // Retain the independent ID-list verification used by recovery/collision checks.
+    private fun checkedNames(parent: DocumentFile): Map<String,String> {
+        check(parent.canRead()) { "目录不可读，请重新授权；保留来源" }
+        val query=DocumentsContract.buildChildDocumentsUriUsingTree(parent.uri,DocumentsContract.getDocumentId(parent.uri))
+        val names=linkedMapOf<String,String>()
+        context.contentResolver.query(query,arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME),null,null,null)?.use { cursor ->
+            while(cursor.moveToNext()) {
+                check(!cursor.isNull(1)) { "目录文件名不完整；保留来源" }
+                names[cursor.getString(0)]=cursor.getString(1)
+            }
+        } ?: error("文件提供器未返回目录列表；保留来源")
+        check(parent.listFiles().map { DocumentsContract.getDocumentId(it.uri) }.toSet()==names.keys) {
+            "目录读取不完整或正在变化；保留来源，下次重试"
+        }
+        return names
+    }
     private fun copyIn(parent: DocumentFile,state: JSONObject): DocumentFile? {
         val files=listChecked(parent)
         files.firstOrNull { sameDocument(it.uri,Uri.parse(state.getString("uri"))) }?.let { return it }
@@ -176,16 +212,30 @@ class DownloadInbox(private val context: Context) {
     }
     private fun ownedTemp(file: DocumentFile)=file.name?.let { it.startsWith(".localfeed-") && it.endsWith(".part") }==true
 
-    private fun transferWhenStable(file: DocumentFile,target: DocumentFile,trace: Trace,transfers: MutableMap<String,String>) {
-        trace.step("检测文件是否稳定")
+    private fun stableSignature(file: DocumentFile,trace: Trace): String? {
+        trace.stage="检测文件是否稳定"
         val key=file.uri.toString()
         val signature=file.length().toString()+":"+file.lastModified()
-        val observed="observed:"+key; val seen="seen:"+key; val now=System.currentTimeMillis()
-        if(prefs.getString(observed,null)!=signature) {
-            check(prefs.edit().putString(observed,signature).putLong(seen,now).commit()) { "稳定检测记录保存失败" }
-            trace.report(InboxStatus.WAITING,"首次发现或文件仍在变化，至少 30 秒后的下一次扫描再次检查"); return
+        val observed="observed:"+key; val seen="seen:"+key; val now=clock()
+        // Only recognized still-image types get the shorter window. Videos and unknown files keep 30s.
+        val window=if(photoName(trace.name) &&
+            file.type?.startsWith("image/")==true) 5_000L else 30_000L
+        val firstSeen=prefs.getLong(seen,now)
+        // Clock rollback must not leave a file stuck in the waiting state.
+        if(prefs.getString(observed,null)!=signature || firstSeen>now || prefs.getLong(seen,-1L)<0) {
+            // Observation is not a transfer journal. Losing it on process death only restarts the wait.
+            prefs.edit().putString(observed,signature).putLong(seen,now).apply()
+            trace.report(InboxStatus.WAITING,"文件首次发现或仍在变化；约 ${window/1000} 秒后前台自动复查",window); return null
         }
-        if(now-prefs.getLong(seen,now)<30_000) { trace.report(InboxStatus.WAITING,"等待文件稳定，下一次扫描再次检查"); return }
+        val remaining=window-(now-firstSeen)
+        if(remaining>0) {
+            trace.report(InboxStatus.WAITING,"等待文件稳定；约 ${(remaining+999)/1000} 秒后前台自动复查",remaining); return null
+        }
+        return signature
+    }
+
+    private fun transferStable(file: DocumentFile,target: DocumentFile,trace: Trace,transfers: MutableMap<String,String>,signature: String) {
+        val key=file.uri.toString()
         trace.step("恢复转移记录")
         val journalKey=transfers.getOrPut(documentKey(file.uri)) { "transfer:"+trace.rule.id+"|"+key }
         var journal=prefs.getString(journalKey,null)?.let { JSONObject(it) }
@@ -274,10 +324,10 @@ class DownloadInbox(private val context: Context) {
             }
             trace.step("校验临时副本")
             check(archive.length()==file.length() && digest(archive.uri)==sourceHash) { "归档长度或校验值不符，保留来源" }
-            val siblings=listChecked(target)
+            val siblings=checkedNames(target)
             var finalName=state.optString("finalName")
             if(finalName.isBlank()) {
-                finalName=if(siblings.none { it.name==name }) name else {
+                finalName=if(name !in siblings.values) name else {
                     val dot=name.lastIndexOf('.')
                     if(dot>0) name.substring(0,dot)+"-"+UUID.randomUUID().toString().take(8)+name.substring(dot)
                     else name+"-"+UUID.randomUUID().toString().take(8)
@@ -286,8 +336,8 @@ class DownloadInbox(private val context: Context) {
                 check(prefs.edit().putString(journalKey,state.toString()).commit()) { "重命名意图保存失败" }
             }
             trace.step("重命名归档副本")
-            val namesake=siblings.firstOrNull { it.name==finalName }
-            check(namesake==null || namesake.uri==archive.uri) { "归档文件名已被其他文件占用；保留来源和副本，不覆盖" }
+            val namesakes=siblings.filterValues { it==finalName }.keys
+            check(namesakes.all { it==DocumentsContract.getDocumentId(archive.uri) }) { "归档文件名已被其他文件占用；保留来源和副本，不覆盖" }
             if(archive.name!=finalName) check(archive.renameTo(finalName)) { "文件提供器拒绝重命名；保留来源与已复制副本" }
             state.put("uri",archive.uri.toString()).put("ready",true)
             check(prefs.edit().putString(journalKey,state.toString()).commit()) { "归档状态保存失败" }
@@ -314,7 +364,7 @@ class DownloadInbox(private val context: Context) {
         check(file.delete()) { "已归档，但来源删除失败；下次扫描只重试删除，不重复复制" }
         trace.sourceDeleted=true
         trace.step("保存完成记录")
-        check(prefs.edit().remove(journalKey).remove(observed).remove(seen).commit()) { "文件已转移，但完成记录保存失败" }
+        check(prefs.edit().remove(journalKey).remove("observed:"+key).remove("seen:"+key).commit()) { "文件已转移，但完成记录保存失败" }
         trace.stage="转移完成"
         trace.report(InboxStatus.DONE,"已校验并完成转移")
     }

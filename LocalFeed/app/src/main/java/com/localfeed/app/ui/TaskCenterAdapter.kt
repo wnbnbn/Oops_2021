@@ -67,7 +67,7 @@ class TaskCenterAdapter(
             progress.isIndeterminate=t.total<=0; if(t.total>0) progress.progress=(t.progress*1000/t.total.coerceAtLeast(1))
             val stateLabel=when {
                 t.state==TaskState.FAILED && t.detail.contains("副本状态：已校验归档") && t.detail.contains("来源状态：未删除") -> "已归档 · 来源待删除"
-                t.state==TaskState.QUEUED && t.title.startsWith("收件箱") -> "等待检查"
+                t.state==TaskState.QUEUED && t.title.startsWith("收件箱") -> "等待自动复查"
                 else -> when(t.state){TaskState.QUEUED->"排队";TaskState.RUNNING->"进行中";TaskState.DONE->"已完成";TaskState.FAILED->"失败"}
             }
             status.text=stateLabel+" · "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(t.updatedAt)

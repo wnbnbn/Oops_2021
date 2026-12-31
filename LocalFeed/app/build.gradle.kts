@@ -10,8 +10,8 @@ android {
         applicationId = "com.localfeed.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.9.8"
+        versionCode = 27
+        versionName = "0.9.9"
     }
 
     buildFeatures {

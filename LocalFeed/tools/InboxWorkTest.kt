@@ -4,6 +4,21 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.withLock
 
 fun main() {
+    var now=100_000L
+    val retry=com.localfeed.app.core.InboxRetryPlan { now }
+    check(retry.nextDelay()==10_000L)
+    retry.waiting(30_000L)
+    check(retry.nextDelay()==10_000L) // Continue detecting new photos.
+    retry.waiting(5_000L)
+    check(retry.nextDelay()==5_000L)
+    now+=4_000L
+    check(retry.nextDelay()==1_000L)
+    now+=10_000L
+    check(retry.nextDelay()==1_000L) // Long batch: no new full waiting window.
+    val failed=com.localfeed.app.core.InboxRetryPlan { now }
+    failed.failure()
+    check(failed.nextDelay()==30_000L)
+
     check(InboxWork.begin()); check(!InboxWork.begin())
     try { error("test") } catch(_:IllegalStateException) {} finally { InboxWork.end() }
     check(InboxWork.begin()); InboxWork.end()

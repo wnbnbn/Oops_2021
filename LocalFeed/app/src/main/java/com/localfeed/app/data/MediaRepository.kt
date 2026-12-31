@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 import com.localfeed.app.core.InboxWork
+import com.localfeed.app.core.InboxRetryPlan
 import com.localfeed.app.core.InboxBatchQueue
 import kotlin.concurrent.withLock
 
@@ -146,9 +147,7 @@ class MediaRepository(private val context: Context) {
         onProgress: (String) -> Unit,
         onIndexed: (List<MediaRecord>, ScanSummary) -> Unit,
         onMetadataDone: (List<MediaRecord>, ScanSummary) -> Unit,
-        onFailed: (String) -> Unit = {},
-        onInboxEvent: (InboxEvent) -> Unit = {},
-        onInboxIndexed: (InboxLibraryUpdate) -> Unit = {}
+        onFailed: (String) -> Unit = {}
     ) {
         val run = generation.incrementAndGet()
         indexIo.execute {
@@ -204,7 +203,6 @@ class MediaRepository(private val context: Context) {
             // The UI intentionally does not publish half-read rows. Avoid constructing the entire
             // gallery here; on a large database this duplicate snapshot also pressures CursorWindow.
             onIndexed(emptyList(), indexedSummary)
-            startInbox(onInboxEvent,onInboxIndexed)
 
             metadataIo.execute {
                 try {
@@ -239,12 +237,19 @@ class MediaRepository(private val context: Context) {
         }
     }
 
-    private fun startInbox(onEvent: (InboxEvent)->Unit,onIndexed: (InboxLibraryUpdate)->Unit) {
-        if(!InboxWork.begin()) return
+    // Independent of media library indexing. A single process-wide worker prevents overlapping copies.
+    fun scanInbox(onEvent: (InboxEvent)->Unit,onIndexed: (InboxLibraryUpdate)->Unit,
+                  onComplete: (Long)->Unit): Boolean {
+        if(!InboxWork.begin()) return false
         inboxIo.execute {
+            val retry=InboxRetryPlan()
             try {
                 DownloadInbox(context).scan(
-                    onEvent=onEvent,
+                    onEvent={ event ->
+                        event.retryAfterMs?.let(retry::waiting)
+                        if(event.status==InboxStatus.FAILED || event.status==InboxStatus.PARTIAL) retry.failure()
+                        onEvent(event)
+                    },
                     withFileLock={ operation -> storageLock.withLock { operation() } },
                     onSourceDeleted={ uri ->
                         db.recordsForDocument(uri).mapTo(linkedSetOf()) { old ->
@@ -257,10 +262,15 @@ class MediaRepository(private val context: Context) {
                     }
                 )
             } catch(error: Throwable) {
+                retry.failure()
                 onEvent(InboxEvent("inbox-worker","下载收件箱","",InboxStatus.FAILED,
                     "转移任务异常："+(error.message ?: error.javaClass.simpleName)+"；已保存的转移记录下次扫描恢复"))
-            } finally { InboxWork.end() }
+            } finally {
+                InboxWork.end()
+                onComplete(retry.nextDelay())
+            }
         }
+        return true
     }
 
     private fun scheduleInboxPublication(onEvent: (InboxEvent)->Unit,onIndexed: (InboxLibraryUpdate)->Unit) {
